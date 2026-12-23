@@ -132,10 +132,10 @@ class Config:
         )
 
         cfg = cls(
-            api_key=_str("BYBIT_API_KEY"),
-            api_secret=_str("BYBIT_API_SECRET"),
-            tg_token=_str("TELEGRAM_BOT_TOKEN"),
-            tg_admin_id=_int("TELEGRAM_ADMIN_ID", 0),
+            api_key=_str("ShKcNoMn67p5YYUBFq"),
+            api_secret=_str("SCG50AJiWEQhW9K8zaBVstJMGmcQtjXLVuA5"),
+            tg_token=_str("9195869547:AAH7EgdCmPOH7HC4qjJPeFUMsDZ9eeum9y8"),
+            tg_admin_id=_int("1270266130", 0),
             mode=mode,
             top_pairs_count=_int("TOP_PAIRS_COUNT", 30),
             max_open_positions=min(_int("MAX_OPEN_POSITIONS", 3), 3),
