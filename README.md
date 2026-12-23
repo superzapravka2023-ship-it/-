@@ -9,7 +9,12 @@
 - `BYBIT_API_KEY`
 - `BYBIT_API_SECRET`
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_ADMIN_ID`
+- `TELEGRAM_ADMIN_ID` (доступ к управлению)
+- `TELEGRAM_CHAT_ID` (получатель уведомлений; по умолчанию admin ID)
+- `MAX_SAME_SIDE=2`
+- `TRADING_ENABLED=true` (псевдоним автозапуска в DEMO; `AUTOSTART` имеет приоритет)
+
+Railway: задавайте секреты только в Variables. Локально можно положить приватный `.env` рядом с `config.py`. Переменные Railway/оболочки имеют приоритет. Не публикуйте `.env` в GitHub.
 
 Полезные режимы:
 

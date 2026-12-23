@@ -9,7 +9,7 @@ import sys
 
 from amd_engine import AMDEngine
 from bybit_client import BybitClient, BybitWebSocket, parse_kline_message
-from config import Config, ConfigError, setup_logging
+from config import Config, ConfigError, setup_logging, load_local_env
 from tg_bot import LogBuffer, TelegramUI
 
 log = logging.getLogger("eva")
@@ -134,6 +134,7 @@ class App:
 
 async def main() -> int:
     try:
+        load_local_env()
         cfg = Config.from_env()
     except ConfigError as exc:
         print(f"Ошибка конфигурации: {exc}", file=sys.stderr)

@@ -4,11 +4,31 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
 
 class ConfigError(RuntimeError):
     pass
+
+
+def load_local_env(path: Path | None = None) -> None:
+    """Load local secrets, without overriding Railway or shell variables."""
+    path = path or Path(__file__).resolve().with_name(".env")
+    if not path.is_file():
+        return
+    for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key.isidentifier():
+            raise ConfigError(f"Некорректная строка .env: {number}")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
 
 
 def _str(name: str, default: str = "") -> str:
@@ -45,10 +65,11 @@ def _bool(name: str, default: bool) -> bool:
 @dataclass(frozen=True)
 class Config:
     # Доступы
-    api_key: str
-    api_secret: str
-    tg_token: str
+    api_key: str = field(repr=False)
+    api_secret: str = field(repr=False)
+    tg_token: str = field(repr=False)
     tg_admin_id: int
+    tg_chat_id: int
     mode: str
 
     # Лимиты и объём
@@ -132,10 +153,11 @@ class Config:
         )
 
         cfg = cls(
-            api_key=_str("ShKcNoMn67p5YYUBFq"),
-            api_secret=_str("SCG50AJiWEQhW9K8zaBVstJMGmcQtjXLVuA5"),
-            tg_token=_str("9195869547:AAH7EgdCmPOH7HC4qjJPeFUMsDZ9eeum9y8"),
-            tg_admin_id=_int("1270266130", 0),
+            api_key=_str("BYBIT_API_KEY"),
+            api_secret=_str("BYBIT_API_SECRET"),
+            tg_token=_str("TELEGRAM_BOT_TOKEN"),
+            tg_admin_id=_int("TELEGRAM_ADMIN_ID", 0),
+            tg_chat_id=_int("TELEGRAM_CHAT_ID", _int("TELEGRAM_ADMIN_ID", 0)),
             mode=mode,
             top_pairs_count=_int("TOP_PAIRS_COUNT", 30),
             max_open_positions=min(_int("MAX_OPEN_POSITIONS", 3), 3),
@@ -175,7 +197,7 @@ class Config:
             top_refresh_hours=_float("TOP_REFRESH_HOURS", 4.0),
             reconcile_seconds=_int("RECONCILE_SECONDS", 15),
             manage_external=_bool("MANAGE_EXTERNAL", True),
-            autostart=_bool("AUTOSTART", mode == "DEMO"),
+            autostart=_bool("AUTOSTART", _bool("TRADING_ENABLED", True) if mode == "DEMO" else False),
             state_dir=_str("STATE_DIR", "."),
             log_level=_str("LOG_LEVEL", "INFO").upper(),
             excluded_coins=excluded,
@@ -186,6 +208,7 @@ class Config:
     def _validate(self) -> None:
         checks = (
             (self.tg_admin_id > 0, "TELEGRAM_ADMIN_ID должен быть положительным числом"),
+            (self.tg_chat_id != 0, "TELEGRAM_CHAT_ID не должен быть равен нулю"),
             (1 <= self.top_pairs_count <= 100, "TOP_PAIRS_COUNT: от 1 до 100"),
             (self.max_open_positions >= 1, "MAX_OPEN_POSITIONS: минимум 1"),
             (1 <= self.max_same_side <= self.max_open_positions, "MAX_SAME_SIDE: от 1 до лимита позиций"),

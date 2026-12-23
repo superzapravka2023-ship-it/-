@@ -93,7 +93,7 @@ class TelegramUI:
                 for attempt in range(3):
                     try:
                         await self.bot.send_message(
-                            self.cfg.tg_admin_id, text,
+                            self.cfg.tg_chat_id, text,
                             reply_markup=close_keyboard(symbol) if symbol else None,
                         )
                         break
