@@ -177,6 +177,9 @@ class AMDEngine:
                 p["symbol"]: Position(**{k: v for k, v in p.items() if k in pos_fields})
                 for p in data["positions"]
             }
+            if self.cfg.mode == "DEMO" and self.day.halted == "drawdown":
+                self.day.halted = ""
+                self._save()
         except FileNotFoundError:
             return
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -487,14 +490,25 @@ class AMDEngine:
         if self.client.now_ms() - signal.closed_ms > cfg.max_signal_age_sec * 1000:
             return skip("сигнал устарел")
 
+        def position_limit_reason(exchange: list[dict]) -> str:
+            # Count remote positions plus recently tracked positions not visible
+            # yet in the exchange snapshot. A hedge's two exchange rows count twice.
+            symbols = {p["symbol"] for p in exchange}
+            missing = [p for name, p in self.positions.items() if name not in symbols]
+            if symbol in symbols or symbol in self.positions:
+                return "позиция уже открыта"
+            if len(exchange) + len(missing) >= min(cfg.max_open_positions, 2):
+                return "достигнут лимит позиций (максимум 2)"
+            same_side = sum(1 for p in exchange if p.get("side") == signal.side)
+            same_side += sum(1 for position in missing if position.side == signal.side)
+            if same_side >= cfg.max_same_side:
+                return "лимит односторонних позиций"
+            return ""
+
         exchange = await self.client.positions()
-        if any(p["symbol"] == symbol for p in exchange):
-            return skip("позиция уже открыта")
-        if len(exchange) >= cfg.max_open_positions:
-            return skip("достигнут лимит позиций")
-        same_side = sum(1 for p in exchange if p.get("side") == signal.side)
-        if same_side >= cfg.max_same_side:
-            return skip("лимит односторонних позиций")
+        reason = position_limit_reason(exchange)
+        if reason:
+            return skip(reason)
 
         instrument = self.client.instruments.get(symbol)
         if instrument is None:
@@ -550,6 +564,14 @@ class AMDEngine:
         required_margin = float(qty) * price / cfg.leverage
         if available < required_margin * 1.05:
             return skip(f"мало свободного баланса: {available:.2f}")
+        if not self._can_trade():
+            return skip("пауза во время проверки")
+
+        # Recheck just before sending an opening order. The trade lock serializes
+        # competing bot signals; this also catches external positions opened mid-check.
+        reason = position_limit_reason(await self.client.positions())
+        if reason:
+            return skip(reason)
         if not self._can_trade():
             return skip("пауза во время проверки")
 
@@ -918,6 +940,13 @@ class AMDEngine:
         self._save()
 
     async def _check_drawdown(self) -> None:
+        # Demo balance can be adjusted manually; do not block simulated entries
+        # on daily drawdown. The existing MAINNET guard remains unchanged.
+        if self.cfg.mode == "DEMO":
+            if self.day.halted == "drawdown":
+                self.day.halted = ""
+                self._save()
+            return
         if self.day.halted == "drawdown" or self.day.start_equity <= 0:
             return
         equity = (await self.client.wallet())["equity"]
@@ -937,7 +966,7 @@ class AMDEngine:
         self._save()
 
     def resume(self) -> str:
-        if self.day.halted == "drawdown":
+        if self.cfg.mode != "DEMO" and self.day.halted == "drawdown":
             return "Достигнут дневной лимит убытка: входы заблокированы до 00:00 UTC."
         self.paused = False
         self.day.halted, self.day.loss_streak = "", 0

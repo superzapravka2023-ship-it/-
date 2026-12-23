@@ -152,6 +152,8 @@ class Config:
             c.strip().upper() for c in _str("EXCLUDED_COINS", stable).split(",") if c.strip()
         )
 
+        max_positions = min(_int("MAX_OPEN_POSITIONS", 2), 2)
+
         cfg = cls(
             api_key=_str("BYBIT_API_KEY"),
             api_secret=_str("BYBIT_API_SECRET"),
@@ -160,13 +162,13 @@ class Config:
             tg_chat_id=_int("TELEGRAM_CHAT_ID", _int("TELEGRAM_ADMIN_ID", 0)),
             mode=mode,
             top_pairs_count=_int("TOP_PAIRS_COUNT", 30),
-            max_open_positions=min(_int("MAX_OPEN_POSITIONS", 3), 3),
-            max_same_side=min(_int("MAX_SAME_SIDE", 2), 2),
+            max_open_positions=max_positions,
+            max_same_side=min(_int("MAX_SAME_SIDE", 2), max_positions),
             trade_margin_usdt=_float("TRADE_MARGIN_USDT", 250.0),
             risk_usdt=_float("RISK_USDT", 15.0),
             leverage=_int("LEVERAGE", 10),
             allow_grade_b=False,  # Grade B без всплеска объёма даёт слабые входы
-            max_daily_loss_pct=_float("MAX_DAILY_LOSS_PCT", 5.0),
+            max_daily_loss_pct=_float("MAX_DAILY_LOSS_PCT", 5.0) if mode == "MAINNET" else 5.0,
             max_consecutive_losses=_int("MAX_CONSECUTIVE_LOSSES", 2),
             range_lookback=_int("RANGE_LOOKBACK", 16),
             range_min_pct=_float("RANGE_MIN_PCT", 1.0) / 100,
@@ -210,7 +212,7 @@ class Config:
             (self.tg_admin_id > 0, "TELEGRAM_ADMIN_ID должен быть положительным числом"),
             (self.tg_chat_id != 0, "TELEGRAM_CHAT_ID не должен быть равен нулю"),
             (1 <= self.top_pairs_count <= 100, "TOP_PAIRS_COUNT: от 1 до 100"),
-            (self.max_open_positions >= 1, "MAX_OPEN_POSITIONS: минимум 1"),
+            (1 <= self.max_open_positions <= 2, "MAX_OPEN_POSITIONS: от 1 до 2"),
             (1 <= self.max_same_side <= self.max_open_positions, "MAX_SAME_SIDE: от 1 до лимита позиций"),
             (self.trade_margin_usdt > 0, "TRADE_MARGIN_USDT должен быть больше 0"),
             (self.risk_usdt > 0, "RISK_USDT должен быть больше 0"),

@@ -4,9 +4,10 @@ import os
 import tempfile
 import unittest
 from decimal import Decimal as D
+from dataclasses import replace
 from unittest.mock import patch
 
-from amd_engine import BTC, AMDEngine, Phase, Position
+from amd_engine import BTC, AMDEngine, Phase, Position, Signal
 from bybit_client import BybitClient, Candle, Instrument
 from config import Config
 
@@ -220,15 +221,13 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("&lt;", self.messages[-1])
 
     async def test_position_limit(self):
-        self.client.open_list = [{"symbol": f"X{i}"} for i in range(3)]
+        self.client.open_list = [{"symbol": "X1", "side": "Buy"}, {"symbol": "X2", "side": "Sell"}]
         await self.long_sweep()
-        self.assert_skipped("лимит")
+        self.assert_skipped("максимум 2")
 
     async def test_same_side_limit(self):
-        self.client.open_list = [
-            {"symbol": "X1", "side": "Buy"},
-            {"symbol": "X2", "side": "Buy"},
-        ]
+        self.engine.cfg = replace(self.cfg, max_same_side=1)
+        self.client.open_list = [{"symbol": "X1", "side": "Buy"}]
         await self.long_sweep()
         self.assert_skipped("односторонних")
 
@@ -273,10 +272,57 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.engine.day.halted, "")
         self.assertEqual(self.engine.journal.summary()["closed"], 0)
 
-    async def test_daily_drawdown(self):
+    async def test_demo_daily_drawdown_no_halt(self):
+        self.client.equity = 9_400.0
+        await self.long_sweep()
+        self.assertEqual(self.engine.day.halted, "")
+        self.assertEqual(len(self.client.orders), 1)
+
+    async def test_mainnet_daily_drawdown_kept(self):
+        self.engine.cfg = replace(self.cfg, mode="MAINNET")
         self.client.equity = 9_400.0
         await self.long_sweep()
         self.assertEqual((self.engine.day.halted, self.client.orders), ("drawdown", []))
+
+    async def test_demo_saved_halt_migration(self):
+        self.engine.day.halted = "drawdown"
+        self.engine._save()
+        self.engine._load()
+        self.assertEqual(self.engine.day.halted, "")
+        self.engine.day.halted = "streak"
+        self.engine.paused = True
+        self.engine._save()
+        self.engine._load()
+        self.assertEqual(self.engine.day.halted, "streak")
+        self.assertTrue(self.engine.paused)
+
+    async def test_second_position_allowed(self):
+        self.client.open_list = [{"symbol": "X1", "side": "Buy"}]
+        await self.long_sweep()
+        self.assertEqual(len(self.client.orders), 1)
+
+    async def test_three_concurrent_signals_open_only_two(self):
+        symbols = [SYM, "BBBUSDT", "CCCUSDT"]
+        self.client.clock = T0 + M5 + 1000
+        self.engine.states[BTC].c5.append(Candle(T0, 100, 100, 100, 100, 1, True))
+        for symbol in symbols[1:]:
+            self.client.instruments[symbol] = replace(self.client.instruments[SYM], symbol=symbol)
+        signals = [Signal(symbol, "Buy", "A", RANGE_HIGH, RANGE_LOW, 99.5, 5, self.client.now_ms()) for symbol in symbols]
+        await asyncio.gather(*(self.engine._enter(signal) for signal in signals))
+        self.assertEqual(len(self.client.orders), 2)
+        self.assertEqual(len(self.client.open_list), 2)
+
+    async def test_position_limit_recheck(self):
+        calls = 0
+        async def positions():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return [{"symbol": "X1", "side": "Buy"}]
+            return [{"symbol": "X1", "side": "Buy"}, {"symbol": "X2", "side": "Sell"}]
+        self.client.positions = positions
+        await self.long_sweep()
+        self.assert_skipped("максимум 2")
 
     async def test_start_survives_position_list_error(self):
         async def boom():

@@ -13,6 +13,11 @@ class ConfigEnvTest(unittest.TestCase):
             c=Config.from_env()
             self.assertEqual((c.tg_admin_id,c.tg_chat_id,c.max_same_side,c.mode,c.autostart),(123,456,2,"DEMO",True))
             self.assertNotIn("fake-secret",repr(c))
+    def test_hard_cap_two_in_all_modes(self):
+        for mode in ("DEMO", "MAINNET"):
+            with patch.dict(os.environ,{**BASE,"BYBIT_MODE":mode,"MAX_OPEN_POSITIONS":"5","MAX_SAME_SIDE":"5"},clear=True):
+                c=Config.from_env()
+                self.assertEqual((c.max_open_positions,c.max_same_side),(2,2))
     def test_disable(self):
         with patch.dict(os.environ,{**BASE,"TRADING_ENABLED":"false"},clear=True):
             c=Config.from_env()
